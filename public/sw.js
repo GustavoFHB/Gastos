@@ -1,7 +1,7 @@
 // Service worker: deixa o app instalável e abrindo rápido.
 // Arquivos do app: rede primeiro, cache como reserva (sempre pega a versão nova).
 // API: sempre rede (os dados precisam estar atualizados).
-const CACHE = 'gastos-v1';
+const CACHE = 'gastos-v3';
 const ARQUIVOS = ['/', '/index.html', '/style.css', '/app.js', '/manifest.webmanifest', '/icons/icon-192.png'];
 
 self.addEventListener('install', (e) => {

@@ -182,7 +182,7 @@ async function abrirInicio() {
       </div>
     </div>
     <section class="saldo">
-      <div><div class="rotulo">${sobra >= 0 ? 'Sobrou no mês' : 'Faltou no mês'}</div><div class="grande">${brl(sobra)}</div></div>
+      <div><div class="rotulo">${sobra >= 0 ? 'Sobrou no mês' : 'Faltou no mês'}</div><div class="grande ${sobra < 0 ? 'laranja' : ''}">${brl(Math.abs(sobra))}</div></div>
       <div class="duas">
         <div class="mini"><span>${svg(IC.sobe, '#5FD38D', 14)} Entradas</span><strong class="verde">${brl(r.entradas)}</strong></div>
         <div class="mini"><span>${svg(IC.desce, '#FFB59A', 14)} Gastos</span><strong class="laranja">${brl(r.gastos)}</strong></div>
@@ -203,11 +203,17 @@ async function abrirInicio() {
 
 // ---------- Lançar / editar ----------
 
+// O valor digitado é o de cada parcela; o total é valor × parcelas.
+function textoParcelas(n, v) {
+  if (n <= 1) return 'À vista';
+  return v > 0 ? `${n}x de ${brl(v)} = ${brl(v * n)} no total` : `${n}x, uma por fatura`;
+}
+
 async function abrirLancar(id) {
   if (id) {
     carregando('lancar');
     const l = await api('/api/lancamentos/' + id);
-    estado.form = { ...l, valorTxt: brlNum(l.valor), descricao: l.descricao || '' };
+    estado.form = { ...l, valorTxt: brlNum(Math.round(l.valor / (l.parcelas || 1))), descricao: l.descricao || '' };
   } else {
     estado.form = { id: null, tipo: 'gasto', valorTxt: '', categoria: 'Alimentação', forma: 'credito', parcelas: 1, data: estado.hoje, descricao: '' };
   }
@@ -221,8 +227,7 @@ function renderLancar() {
   const formas = gasto ? FORMAS_GASTO : FORMAS_ENTRADA;
   const credito = gasto && f.forma === 'credito';
   const valor = centavos(f.valorTxt);
-  const infoParc = f.parcelas > 1 && valor > 0
-    ? `${f.parcelas}x de ${brl(Math.floor(valor / f.parcelas))}, uma por fatura` : 'À vista';
+  const infoParc = textoParcelas(f.parcelas, valor);
 
   tela(`
     <div class="topo">
@@ -234,7 +239,7 @@ function renderLancar() {
       <button type="button" class="entrada" data-tipo="entrada" aria-pressed="${!gasto}">Entrada</button>
     </div>
     <div class="valor-box ${gasto ? 'neg' : 'pos'}">
-      <label for="valor">Valor</label>
+      <label for="valor">${credito && f.parcelas > 1 ? 'Valor da parcela' : 'Valor'}</label>
       <div class="linha"><span>R$</span><input id="valor" inputmode="decimal" placeholder="0,00" value="${esc(f.valorTxt)}" autocomplete="off"></div>
     </div>
     <div class="campo">
@@ -263,7 +268,7 @@ function renderLancar() {
     f.valorTxt = valorEl.value;
     const info = document.getElementById('info-parc');
     const v = centavos(f.valorTxt);
-    if (info) info.textContent = f.parcelas > 1 && v > 0 ? `${f.parcelas}x de ${brl(Math.floor(v / f.parcelas))}, uma por fatura` : 'À vista';
+    if (info) info.textContent = textoParcelas(f.parcelas, v);
   };
   document.getElementById('data').onchange = (e) => { f.data = e.target.value || estado.hoje; };
   document.getElementById('desc').oninput = (e) => { f.descricao = e.target.value; };
@@ -289,7 +294,7 @@ function renderLancar() {
     if (!(v > 0)) { toast('Digite o valor'); valorEl.focus(); return; }
     const btn = ev.currentTarget; btn.disabled = true;
     try {
-      const body = { tipo: f.tipo, valor: v, categoria: f.categoria, forma: f.forma, parcelas: f.parcelas, data: f.data, descricao: f.descricao };
+      const body = { tipo: f.tipo, valor: v * (f.tipo === 'gasto' && f.forma === 'credito' ? f.parcelas : 1), categoria: f.categoria, forma: f.forma, parcelas: f.parcelas, data: f.data, descricao: f.descricao };
       if (f.id) await api('/api/lancamentos/' + f.id, { method: 'PUT', body });
       else await api('/api/lancamentos', { method: 'POST', body });
       toast(f.id ? 'Lançamento atualizado' : f.tipo === 'gasto' ? 'Gasto salvo' : 'Entrada salva');

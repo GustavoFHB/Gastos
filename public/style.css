@@ -221,7 +221,10 @@ textarea:focus, input:focus { outline: none; border-color: var(--texto); }
 .parcelas button { width: 44px; height: 44px; border-radius: 12px; border: 2px solid var(--borda); background: #fff; font-size: 20px; font-weight: 600; }
 .parcelas .num { min-width: 36px; text-align: center; font-family: 'Space Grotesk', sans-serif; font-size: 20px; font-weight: 700; }
 .duas-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-input[type="date"], .campo input[type="text"] { width: 100%; height: 48px; border-radius: 14px; border: 2px solid var(--borda); background: var(--card); padding: 0 12px; font-size: 15px; }
+input[type="date"], .campo input[type="text"] { width: 100%; height: 48px; border-radius: 14px; border: 2px solid var(--borda); background: var(--card); padding: 0 12px; font-size: 16px; }
+/* iPhone dá zoom em campos com fonte menor que 16px */
+input, select, textarea { font-size: max(16px, 1em); }
+html, body { overflow-x: hidden; }
 .filtros { display: flex; gap: 8px; flex-wrap: wrap; }
 .filtros button { height: 40px; padding: 0 14px; border-radius: 999px; border: 2px solid var(--borda); background: var(--card); font-size: 13px; font-weight: 600; }
 .filtros button[aria-pressed="true"] { background: var(--texto); border-color: var(--texto); color: #fff; }
@@ -234,3 +237,8 @@ input[type="date"], .campo input[type="text"] { width: 100%; height: 48px; borde
 .folha-fundo { position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 30; display: flex; align-items: flex-end; justify-content: center; }
 .folha { background: var(--fundo); width: 100%; max-width: 480px; border-radius: 22px 22px 0 0; padding: 20px 20px calc(20px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 14px; }
 .lixo { width: 36px; height: 36px; border: none; background: transparent; color: #8F8D87; border-radius: 10px; display: flex; align-items: center; justify-content: center; }
+
+/* iPhone: campo de data respeita a largura da coluna */
+input[type="date"] { -webkit-appearance: none; appearance: none; display: block; min-width: 0; max-width: 100%; text-align: left; }
+input[type="date"]::-webkit-date-and-time-value { text-align: left; }
+.duas-col > * { min-width: 0; }
