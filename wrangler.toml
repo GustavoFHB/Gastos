@@ -1,0 +1,19 @@
+name = "gastos"
+main = "src/index.js"
+compatibility_date = "2025-09-01"
+preview_urls = false
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+
+# Dias do cartão de crédito
+[vars]
+DIA_FECHAMENTO = "14"
+DIA_VENCIMENTO = "20"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "gastos"
+database_id = "05c6676c-a7cc-441c-9b51-76498ffe5e80"
+migrations_dir = "migrations"

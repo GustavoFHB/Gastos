@@ -1,0 +1,506 @@
+// Front do app de gastos — JS puro, sem build.
+const $app = document.getElementById('app');
+
+const CATS_GASTO = {
+  'Alimentação': '#E8590C', 'Mercado': '#2F9E44', 'Transporte': '#1C7ED6', 'Lazer': '#7048E8',
+  'Assinaturas': '#F59F00', 'Saúde': '#E64980', 'Casa': '#0C8599', 'Compras': '#9C36B5', 'Outros': '#868E96',
+};
+const CATS_ENTRADA = { 'Salário': '#1A7F4B', 'Freela': '#0C8599', 'Outros': '#868E96' };
+const FORMAS_GASTO = [['credito', 'Crédito'], ['debito', 'Débito'], ['pix', 'Pix']];
+const FORMAS_ENTRADA = [['pix', 'Pix'], ['transferencia', 'Transferência'], ['dinheiro', 'Dinheiro']];
+const NOME_FORMA = { credito: 'Crédito', debito: 'Débito', pix: 'Pix', transferencia: 'Transferência', dinheiro: 'Dinheiro' };
+const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+const SEM = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
+
+const estado = { logado: false, hoje: null, mes: null, filtro: 'tudo', form: null };
+
+// ---------- Utilidades ----------
+
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const brl = (c) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const brlNum = (c) => (c / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const centavos = (txt) => {
+  const s = String(txt || '').replace(/[^\d,.-]/g, '');
+  const n = s.includes(',') ? Number(s.replace(/\./g, '').replace(',', '.')) : Number(s);
+  return Number.isFinite(n) ? Math.round(n * 100) : NaN;
+};
+const dt = (iso) => new Date(iso + 'T12:00:00Z');
+const diaSemana = (iso) => dt(iso).getUTCDay();
+const somarMes = (mm, n) => new Date(Date.UTC(+mm.slice(0, 4), +mm.slice(5, 7) - 1 + n, 1)).toISOString().slice(0, 7);
+const nomeMes = (mm) => MESES[Number(mm.slice(5, 7)) - 1];
+const Mes = (mm) => { const n = nomeMes(mm); return n[0].toUpperCase() + n.slice(1); };
+const diaMes = (iso) => `${Number(iso.slice(8, 10))} ${nomeMes(iso.slice(0, 7)).slice(0, 3)}`;
+const corCat = (c, tipo) => (tipo === 'entrada' ? CATS_ENTRADA[c] : CATS_GASTO[c]) || '#868E96';
+
+function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('visivel');
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => t.classList.remove('visivel'), 2500);
+}
+
+async function api(caminho, { method = 'GET', body } = {}) {
+  const r = await fetch(caminho, {
+    method, credentials: 'same-origin',
+    headers: body ? { 'content-type': 'application/json' } : {},
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const dados = await r.json().catch(() => ({}));
+  if (r.status === 401 && caminho !== '/api/login') { estado.logado = false; renderLogin(); throw new Error('sessao'); }
+  if (!r.ok) throw new Error(dados.erro || 'Algo deu errado');
+  return dados;
+}
+const avisar = (e) => { if (e.message !== 'sessao') toast(e.message); };
+
+const svg = (d, cor = 'currentColor', w = 22) => `<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="${cor}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const IC = {
+  inicio: '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+  mais: '<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>',
+  lista: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
+  cartao: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/>',
+  esq: '<path d="M15 18l-6-6 6-6"/>', dir: '<path d="M9 18l6-6-6-6"/>',
+  sobe: '<path d="M12 19V5M5 12l7-7 7 7"/>', desce: '<path d="M12 5v14M5 12l7 7 7-7"/>',
+  alta: '<path d="M3 17l6-6 4 4 8-8M15 7h6v6"/>', cal: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+  check: '<path d="M5 12l5 5L20 7"/>', lixo: '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>',
+};
+
+function nav(ativa) {
+  const it = (r, rot, ic) => `<a href="#/${r}" ${ativa === r ? 'aria-current="page"' : ''}>${svg(IC[ic])}${rot}</a>`;
+  return `<nav class="nav"><div class="nav-interno">${it('inicio', 'Início', 'inicio')}${it('lancar', 'Lançar', 'mais')}${it('lancamentos', 'Lançamentos', 'lista')}${it('cartao', 'Cartão', 'cartao')}</div></nav>`;
+}
+const tela = (html, ativa, extra = '') => { $app.innerHTML = `<main class="conteudo">${html}</main>${extra}${nav(ativa)}`; };
+const carregando = (ativa) => tela('<p class="carregando">Carregando…</p>', ativa);
+
+function itemHtml(i, { apagado = false } = {}) {
+  const cor = corCat(i.categoria, i.tipo);
+  const parc = i.numero && i.parcelas > 1 ? ` (${i.numero}/${i.parcelas})` : '';
+  const forma = NOME_FORMA[i.forma] + (i.forma === 'credito' && i.parcelas > 1 ? ` ${i.parcelas}x` : '');
+  const titulo = (i.descricao || i.categoria) + parc;
+  const sinal = i.tipo === 'entrada' ? '+ ' : '- ';
+  return `<button type="button" class="item ${apagado ? 'apagado' : ''}" data-id="${i.id}">
+    <span class="bolinha" style="background:${cor}22"><i style="background:${cor}"></i></span>
+    <span class="meio"><strong>${esc(titulo)}</strong><span>${esc(diaMes(i.data))} · ${esc(i.categoria)} · ${esc(forma)}</span></span>
+    <span class="val ${i.tipo === 'entrada' ? 'pos' : 'neg'}">${sinal}${brl(i.valor)}</span>
+  </button>`;
+}
+const ligarItens = () => $app.querySelectorAll('.item[data-id]').forEach((b) => { b.onclick = () => { location.hash = '#/lancar?id=' + b.dataset.id; }; });
+
+// ---------- Rotas ----------
+
+window.addEventListener('hashchange', rotear);
+
+async function rotear() {
+  if (!estado.logado) return renderLogin();
+  const [rota, qs] = (location.hash.replace('#/', '') || 'inicio').split('?');
+  const params = new URLSearchParams(qs || '');
+  try {
+    if (rota === 'lancar') await abrirLancar(params.get('id'));
+    else if (rota === 'lancamentos') await abrirLancamentos();
+    else if (rota === 'cartao') await abrirCartao();
+    else await abrirInicio();
+  } catch (e) { avisar(e); }
+}
+
+async function iniciar() {
+  try {
+    const me = await api('/api/me');
+    estado.logado = true;
+    estado.hoje = me.hoje;
+    estado.mes = estado.mes || me.hoje.slice(0, 7);
+    rotear();
+  } catch (e) {
+    if (e.message !== 'sessao') $app.innerHTML = '<p class="carregando">Não consegui conectar. Tente de novo.</p>';
+  }
+}
+
+// ---------- Login ----------
+
+function renderLogin() {
+  $app.innerHTML = `<main class="conteudo login">
+    <h1 class="titulo">Meu dinheiro</h1>
+    <form id="form-pin" class="card">
+      <label for="pin" class="campo-titulo">Seu PIN</label>
+      <input id="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="current-password" required>
+      <button class="btn-principal" type="submit">Entrar</button>
+      <p class="erro" id="erro"></p>
+    </form>
+  </main>`;
+  document.getElementById('pin').focus();
+  document.getElementById('form-pin').onsubmit = async (ev) => {
+    ev.preventDefault();
+    const erro = document.getElementById('erro');
+    erro.textContent = '';
+    try {
+      await api('/api/login', { method: 'POST', body: { pin: document.getElementById('pin').value } });
+      location.hash = '#/inicio';
+      iniciar();
+    } catch (e) { erro.textContent = e.message; }
+  };
+}
+
+// ---------- Início ----------
+
+async function abrirInicio() {
+  carregando('inicio');
+  const r = await api('/api/resumo?mes=' + estado.mes);
+  estado.hoje = r.hoje;
+  const sobra = r.entradas - r.gastos;
+  const atual = r.mes === r.hoje.slice(0, 7);
+
+  // gráfico de rosca por categoria
+  let acum = 0;
+  const fatias = r.categorias.map((c) => {
+    const ini = acum; acum += r.gastos ? (c.valor / r.gastos) * 100 : 0;
+    return `${corCat(c.categoria)} ${ini.toFixed(2)}% ${acum.toFixed(2)}%`;
+  });
+  const rosca = r.categorias.length
+    ? `<div class="rosca-linha">
+        <div class="rosca" role="img" aria-label="Gastos por categoria" style="background:conic-gradient(${fatias.join(',')})"><div>${r.categorias.length} ${r.categorias.length === 1 ? 'categoria' : 'categorias'}</div></div>
+        <div class="cats">${r.categorias.map((c) => `<div><i class="ponto" style="background:${corCat(c.categoria)}"></i><span class="nomecat">${esc(c.categoria)}</span><strong>${brl(c.valor)}</strong></div>`).join('')}</div>
+      </div>`
+    : '<p class="vazio">Nenhum gasto nesse mês ainda.</p>';
+  const alerta = r.alerta
+    ? `<div class="sequencia">${svg(IC.alta, '#C2410C', 16)}<span>${esc(r.alerta.categoria)} subiu <strong>${r.alerta.pct}%</strong> em relação a ${nomeMes(somarMes(r.mes, -1))}</span></div>` : '';
+
+  const c = r.cartao;
+  const pendenteAnterior = c.restante_anterior > 0;
+  const cartaoCard = pendenteAnterior
+    ? `<a href="#/cartao" class="cartao-link"><span class="icone-roxo">${svg(IC.cartao, '#5B3FD1')}</span>
+        <span style="flex:1;display:flex;flex-direction:column;gap:2px"><span class="dica" style="font-size:13px">Fatura de ${nomeMes(c.fatura_anterior)} fechada · falta pagar</span>
+        <span class="valor-medio">${brl(c.restante_anterior)}</span><span class="dica">Vence ${diaMes(c.vencimento_anterior)}</span></span>${svg(IC.dir, '#8F8D87', 20)}</a>`
+    : `<a href="#/cartao" class="cartao-link"><span class="icone-roxo">${svg(IC.cartao, '#5B3FD1')}</span>
+        <span style="flex:1;display:flex;flex-direction:column;gap:2px"><span class="dica" style="font-size:13px">Cartão · gasto desde o último pagamento</span>
+        <span class="valor-medio">${brl(c.restante_aberta)}</span><span class="dica">Fatura de ${nomeMes(c.fatura_aberta)} aberta</span></span>${svg(IC.dir, '#8F8D87', 20)}</a>`;
+
+  tela(`
+    <div class="topo">
+      <div><div class="data">Meu dinheiro</div><h1 class="titulo" style="text-transform:capitalize">${nomeMes(r.mes)}${r.mes.slice(0, 4) !== r.hoje.slice(0, 4) ? ' ' + r.mes.slice(0, 4) : ''}</h1></div>
+      <div style="display:flex;gap:4px">
+        <button type="button" class="btn-icone" id="ant" aria-label="Mês anterior" style="background:#fff">${svg(IC.esq)}</button>
+        <button type="button" class="btn-icone" id="prox" aria-label="Próximo mês" style="background:#fff" ${atual ? 'disabled' : ''}>${svg(IC.dir)}</button>
+      </div>
+    </div>
+    <section class="saldo">
+      <div><div class="rotulo">${sobra >= 0 ? 'Sobrou no mês' : 'Faltou no mês'}</div><div class="grande">${brl(sobra)}</div></div>
+      <div class="duas">
+        <div class="mini"><span>${svg(IC.sobe, '#5FD38D', 14)} Entradas</span><strong class="verde">${brl(r.entradas)}</strong></div>
+        <div class="mini"><span>${svg(IC.desce, '#FFB59A', 14)} Gastos</span><strong class="laranja">${brl(r.gastos)}</strong></div>
+      </div>
+    </section>
+    ${cartaoCard}
+    <section class="card"><span class="card-titulo">Onde foi o dinheiro</span>${rosca}${alerta}</section>
+    <section class="card" style="gap:4px">
+      <div class="linha-entre" style="padding-bottom:4px"><span class="card-titulo">Últimos lançamentos</span><a href="#/lancamentos" style="font-size:13px;font-weight:600">Ver todos</a></div>
+      ${r.ultimos.length ? r.ultimos.map((i) => itemHtml(i)).join('') : '<p class="vazio">Nada lançado nesse mês.</p>'}
+    </section>
+  `, 'inicio', `<a href="#/lancar" class="fab" aria-label="Novo lançamento">${svg('<path d="M12 5v14M5 12h14"/>', '#fff', 26)}</a>`);
+
+  document.getElementById('ant').onclick = () => { estado.mes = somarMes(estado.mes, -1); abrirInicio().catch(avisar); };
+  document.getElementById('prox').onclick = () => { estado.mes = somarMes(estado.mes, 1); abrirInicio().catch(avisar); };
+  ligarItens();
+}
+
+// ---------- Lançar / editar ----------
+
+async function abrirLancar(id) {
+  if (id) {
+    carregando('lancar');
+    const l = await api('/api/lancamentos/' + id);
+    estado.form = { ...l, valorTxt: brlNum(l.valor), descricao: l.descricao || '' };
+  } else {
+    estado.form = { id: null, tipo: 'gasto', valorTxt: '', categoria: 'Alimentação', forma: 'credito', parcelas: 1, data: estado.hoje, descricao: '' };
+  }
+  renderLancar();
+}
+
+function renderLancar() {
+  const f = estado.form;
+  const gasto = f.tipo === 'gasto';
+  const cats = gasto ? CATS_GASTO : CATS_ENTRADA;
+  const formas = gasto ? FORMAS_GASTO : FORMAS_ENTRADA;
+  const credito = gasto && f.forma === 'credito';
+  const valor = centavos(f.valorTxt);
+  const infoParc = f.parcelas > 1 && valor > 0
+    ? `${f.parcelas}x de ${brl(Math.floor(valor / f.parcelas))}, uma por fatura` : 'À vista';
+
+  tela(`
+    <div class="topo">
+      <a href="#/inicio" class="btn-icone" aria-label="Voltar" style="color:inherit;margin-left:-10px">${svg(IC.esq)}</a>
+      <h1 class="titulo" style="font-size:24px;flex:1">${f.id ? 'Editar lançamento' : 'Novo lançamento'}</h1>
+    </div>
+    <div class="segmento">
+      <button type="button" class="gasto" data-tipo="gasto" aria-pressed="${gasto}">Gasto</button>
+      <button type="button" class="entrada" data-tipo="entrada" aria-pressed="${!gasto}">Entrada</button>
+    </div>
+    <div class="valor-box ${gasto ? 'neg' : 'pos'}">
+      <label for="valor">Valor</label>
+      <div class="linha"><span>R$</span><input id="valor" inputmode="decimal" placeholder="0,00" value="${esc(f.valorTxt)}" autocomplete="off"></div>
+    </div>
+    <div class="campo">
+      <span class="campo-titulo">Categoria</span>
+      <div class="tipos">${Object.entries(cats).map(([c, cor]) => `<button type="button" class="chip-cat" data-cat="${esc(c)}" aria-pressed="${f.categoria === c}"><i style="background:${cor}"></i>${esc(c)}</button>`).join('')}</div>
+    </div>
+    <div class="campo">
+      <span class="campo-titulo">${gasto ? 'Como pagou?' : 'Como recebeu?'}</span>
+      <div class="formas">${formas.map(([k, n]) => `<button type="button" class="chip-forma" data-forma="${k}" aria-pressed="${f.forma === k}">${n}</button>`).join('')}</div>
+    </div>
+    ${credito ? `<div class="parcelas">
+      <div style="flex:1;display:flex;flex-direction:column;gap:2px"><strong style="font-size:14px">Parcelas</strong><span class="dica" id="info-parc">${esc(infoParc)}</span></div>
+      <button type="button" id="menos" aria-label="Menos parcelas">−</button><span class="num">${f.parcelas}x</span><button type="button" id="mais" aria-label="Mais parcelas">+</button>
+    </div>` : ''}
+    <div class="duas-col">
+      <div class="campo" style="gap:6px"><label for="data" class="campo-titulo">Data</label><input id="data" type="date" value="${esc(f.data)}" max="${estado.hoje}"></div>
+      <div class="campo" style="gap:6px"><label for="desc" class="campo-titulo">Descrição</label><input id="desc" type="text" maxlength="80" placeholder="Opcional" value="${esc(f.descricao)}"></div>
+    </div>
+    <button type="button" class="btn-principal" id="salvar">${svg(IC.check)}${f.id ? 'Salvar alterações' : gasto ? 'Salvar gasto' : 'Salvar entrada'}</button>
+    ${f.id ? '<button type="button" class="btn-secundario" id="apagar">Apagar lançamento</button>' : ''}
+  `, 'lancar');
+
+  const valorEl = document.getElementById('valor');
+  if (!f.id && !f.valorTxt) valorEl.focus();
+  valorEl.oninput = () => {
+    f.valorTxt = valorEl.value;
+    const info = document.getElementById('info-parc');
+    const v = centavos(f.valorTxt);
+    if (info) info.textContent = f.parcelas > 1 && v > 0 ? `${f.parcelas}x de ${brl(Math.floor(v / f.parcelas))}, uma por fatura` : 'À vista';
+  };
+  document.getElementById('data').onchange = (e) => { f.data = e.target.value || estado.hoje; };
+  document.getElementById('desc').oninput = (e) => { f.descricao = e.target.value; };
+  $app.querySelectorAll('[data-tipo]').forEach((b) => {
+    b.onclick = () => {
+      if (f.tipo === b.dataset.tipo) return;
+      f.tipo = b.dataset.tipo;
+      f.categoria = f.tipo === 'gasto' ? 'Alimentação' : 'Salário';
+      f.forma = f.tipo === 'gasto' ? 'credito' : 'pix';
+      f.parcelas = 1;
+      renderLancar();
+    };
+  });
+  $app.querySelectorAll('[data-cat]').forEach((b) => { b.onclick = () => { f.categoria = b.dataset.cat; renderLancar(); }; });
+  $app.querySelectorAll('[data-forma]').forEach((b) => { b.onclick = () => { f.forma = b.dataset.forma; if (f.forma !== 'credito') f.parcelas = 1; renderLancar(); }; });
+  const menos = document.getElementById('menos');
+  if (menos) {
+    menos.onclick = () => { f.parcelas = Math.max(1, f.parcelas - 1); renderLancar(); };
+    document.getElementById('mais').onclick = () => { f.parcelas = Math.min(24, f.parcelas + 1); renderLancar(); };
+  }
+  document.getElementById('salvar').onclick = async (ev) => {
+    const v = centavos(f.valorTxt);
+    if (!(v > 0)) { toast('Digite o valor'); valorEl.focus(); return; }
+    const btn = ev.currentTarget; btn.disabled = true;
+    try {
+      const body = { tipo: f.tipo, valor: v, categoria: f.categoria, forma: f.forma, parcelas: f.parcelas, data: f.data, descricao: f.descricao };
+      if (f.id) await api('/api/lancamentos/' + f.id, { method: 'PUT', body });
+      else await api('/api/lancamentos', { method: 'POST', body });
+      toast(f.id ? 'Lançamento atualizado' : f.tipo === 'gasto' ? 'Gasto salvo' : 'Entrada salva');
+      estado.mes = f.data.slice(0, 7);
+      location.hash = '#/inicio';
+    } catch (e) { btn.disabled = false; avisar(e); }
+  };
+  const apagar = document.getElementById('apagar');
+  if (apagar) apagar.onclick = async () => {
+    if (!confirm('Apagar esse lançamento?' + (f.parcelas > 1 ? ' Todas as parcelas serão removidas.' : ''))) return;
+    try {
+      await api('/api/lancamentos/' + f.id, { method: 'DELETE' });
+      toast('Lançamento apagado');
+      location.hash = '#/lancamentos';
+    } catch (e) { avisar(e); }
+  };
+}
+
+// ---------- Lançamentos ----------
+
+async function abrirLancamentos() {
+  carregando('lancamentos');
+  const r = await api('/api/lancamentos?mes=' + estado.mes);
+  renderLancamentos(r);
+}
+
+function renderLancamentos(r) {
+  const atual = r.mes === estado.hoje.slice(0, 7);
+  const filtros = { tudo: () => true, gastos: (i) => i.tipo === 'gasto', entradas: (i) => i.tipo === 'entrada', credito: (i) => i.forma === 'credito' };
+  const itens = r.itens.filter(filtros[estado.filtro]);
+  const porDia = {};
+  // parcelas de compras de meses anteriores ficam num grupo próprio
+  itens.forEach((i) => { const k = i.numero > 1 ? 'parcelas' : i.data; (porDia[k] = porDia[k] || []).push(i); });
+  const dias = Object.keys(porDia).filter((k) => k !== 'parcelas').sort().reverse();
+  if (porDia.parcelas) dias.push('parcelas');
+
+  const grupos = dias.map((d) => {
+    const total = porDia[d].reduce((s, i) => s + (i.tipo === 'entrada' ? i.valor : -i.valor), 0);
+    const titulo = d === 'parcelas' ? 'Parcelas de compras anteriores' : d === estado.hoje ? 'Hoje' : `${SEM[diaSemana(d)]}, ${Number(d.slice(8))} de ${nomeMes(d.slice(0, 7))}`;
+    return `<div style="display:flex;flex-direction:column;gap:6px">
+      <div class="dia-titulo"><span>${titulo}</span><span>${total >= 0 ? '+ ' : '- '}${brl(Math.abs(total))}</span></div>
+      <div class="lista-card">${porDia[d].map((i) => itemHtml(i)).join('')}</div>
+    </div>`;
+  }).join('');
+
+  const totalFiltro = itens.reduce((s, i) => s + i.valor, 0);
+  tela(`
+    <div class="topo">
+      <h1 class="titulo">Lançamentos</h1>
+      <div style="display:flex;align-items:center;gap:2px">
+        <button type="button" class="btn-icone" id="ant" aria-label="Mês anterior">${svg(IC.esq, 'currentColor', 20)}</button>
+        <span style="font-size:14px;font-weight:600;text-transform:capitalize;min-width:72px;text-align:center">${nomeMes(r.mes)}</span>
+        <button type="button" class="btn-icone" id="prox" aria-label="Próximo mês" ${atual ? 'disabled' : ''}>${svg(IC.dir, 'currentColor', 20)}</button>
+      </div>
+    </div>
+    <div class="filtros">${[['tudo', 'Tudo'], ['gastos', 'Gastos'], ['entradas', 'Entradas'], ['credito', 'Só crédito']].map(([k, n]) => `<button type="button" data-filtro="${k}" aria-pressed="${estado.filtro === k}">${n}</button>`).join('')}</div>
+    ${estado.filtro !== 'tudo' && itens.length ? `<p class="dica">Total: <strong>${brl(totalFiltro)}</strong> em ${itens.length} ${itens.length === 1 ? 'lançamento' : 'lançamentos'}</p>` : ''}
+    ${grupos || '<p class="vazio">Nada por aqui nesse mês.</p>'}
+    <p class="dica">Compras parceladas aparecem uma parcela por mês.</p>
+  `, 'lancamentos');
+
+  $app.querySelectorAll('[data-filtro]').forEach((b) => { b.onclick = () => { estado.filtro = b.dataset.filtro; renderLancamentos(r); }; });
+  document.getElementById('ant').onclick = () => { estado.mes = somarMes(estado.mes, -1); abrirLancamentos().catch(avisar); };
+  document.getElementById('prox').onclick = () => { estado.mes = somarMes(estado.mes, 1); abrirLancamentos().catch(avisar); };
+  ligarItens();
+}
+
+// ---------- Cartão ----------
+
+async function abrirCartao() {
+  carregando('cartao');
+  const c = await api('/api/cartao');
+  renderCartao(c);
+}
+
+function compraHtml(c, apagado) {
+  const cor = corCat(c.categoria);
+  const parc = c.parcelas > 1 ? ` (${c.numero}/${c.parcelas})` : '';
+  const info = c.numero > 1 ? `Parcela de compra de ${diaMes(c.data)}` : `${diaMes(c.data)} · ${c.categoria}`;
+  return `<button type="button" class="item ${apagado ? 'apagado' : ''}" data-id="${c.id}">
+    <span class="bolinha" style="background:${cor}22"><i style="background:${cor}"></i></span>
+    <span class="meio"><strong>${esc((c.descricao || c.categoria) + parc)}</strong><span>${esc(info)}</span></span>
+    <span class="val">${brl(c.valor)}</span>
+  </button>`;
+}
+
+function renderCartao(c) {
+  const a = c.aberta;
+  const fechada = c.anteriores[0] && c.anteriores[0].fatura === somarMes(a.fatura, -1) ? c.anteriores[0] : null;
+  const fechadaPendente = fechada && fechada.restante > 0 ? fechada : null;
+  const pct = a.total > 0 ? Math.min(100, (a.pago / a.total) * 100) : 0;
+
+  // próximo passo
+  let prox;
+  if (fechadaPendente) {
+    prox = { titulo: `Fatura de ${nomeMes(fechadaPendente.fatura)} · vence ${diaMes(fechadaPendente.vencimento)}`,
+      texto: `Já fechou no dia ${c.fechamento}. Falta pagar ${brl(fechadaPendente.restante)} (o que você gastou depois do último pagamento).`,
+      fatura: fechadaPendente.fatura, valor: fechadaPendente.restante };
+  } else if (a.restante > 0) {
+    prox = { titulo: a.pago > 0 ? `Parte 2 · depois do fechamento (dia ${c.fechamento})` : 'Parte 1 · quando receber',
+      texto: `Pague o que gastou desde ${a.ultimo_pagamento ? 'o último pagamento (' + diaMes(a.ultimo_pagamento) + ')' : 'o dia ' + Number(a.inicio.slice(8))}. Hoje está em ${brl(a.restante)} e vai subindo conforme você usa o cartão.`,
+      fatura: a.fatura, valor: a.restante };
+  } else {
+    prox = { titulo: 'Tudo pago até agora', texto: 'Nenhum gasto no cartão desde o último pagamento.', fatura: a.fatura, valor: 0 };
+  }
+
+  const desde = a.compras.filter((x) => !x.coberta);
+  const cobertas = a.compras.filter((x) => x.coberta);
+  const compras = a.compras.length ? `
+    ${desde.length ? `<div class="cab-grupo neg">Desde o último pagamento</div>${desde.map((x) => compraHtml(x, false)).join('')}` : ''}
+    ${cobertas.length ? `<div class="cab-grupo pos">Já pagas</div>${cobertas.map((x) => compraHtml(x, true)).join('')}` : ''}`
+    : '<p class="vazio" style="padding:8px 0">Nenhuma compra nesta fatura ainda.</p>';
+
+  const pagamentosHtml = (f) => f.pagamentos.map((p, i) => `<div class="linha-pag">
+      <span><strong>Parte ${i + 1}</strong> · ${diaMes(p.data)}</span>
+      <span style="display:flex;align-items:center;gap:4px"><strong>${brl(p.valor)}</strong><button type="button" class="lixo" data-pag="${p.id}" aria-label="Apagar pagamento de ${diaMes(p.data)}">${svg(IC.lixo, 'currentColor', 18)}</button></span>
+    </div>`).join('');
+
+  const faturaHist = (f) => `<section class="card" style="gap:4px">
+      <div class="linha-entre" style="padding-bottom:6px">
+        <div><strong style="font-size:14px">Fatura de ${nomeMes(f.fatura)}</strong><div class="dica">Fechou ${diaMes(f.fechamento)} · vence ${diaMes(f.vencimento)}</div></div>
+        ${f.restante <= 0 && f.total > 0 ? `<span class="selo pos" style="background:#DFF3E6">${svg(IC.check, 'currentColor', 13)}Paga</span>`
+          : f.restante > 0 ? `<span class="selo neg" style="background:#FDE7E4">Falta ${brl(f.restante)}</span>` : ''}
+      </div>
+      ${pagamentosHtml(f)}
+      <div class="linha-pag"><span style="font-weight:600">Total da fatura</span><strong>${brl(f.total)}</strong></div>
+      ${f.restante > 0 ? `<button type="button" class="btn-secundario" data-pagar="${f.fatura}" data-valor="${f.restante}" style="margin-top:6px">Registrar pagamento</button>` : ''}
+    </section>`;
+
+  const futuras = c.futuras.length ? `<section class="card" style="gap:4px">
+      <span class="card-titulo" style="padding-bottom:4px">Parcelas nas próximas faturas</span>
+      ${c.futuras.map((f) => `<div class="linha-pag"><span style="text-transform:capitalize">${nomeMes(f.fatura)}</span><strong>${brl(f.total)}</strong></div>`).join('')}
+    </section>` : '';
+
+  tela(`
+    <div class="topo"><div><h1 class="titulo">Cartão de crédito</h1><div class="data">Fecha dia ${c.fechamento} · vence dia ${c.vencimento}</div></div></div>
+    ${fechadaPendente ? faturaHist(fechadaPendente) : ''}
+    <section class="saldo">
+      <div class="linha-entre" style="align-items:flex-start">
+        <div><div class="rotulo" style="text-transform:none">Fatura de ${nomeMes(a.fatura)} · aberta</div><div style="font-size:12px;color:#A8A6A0">${diaMes(a.inicio)} → ${diaMes(a.fechamento)} · vence ${diaMes(a.vencimento)}</div></div>
+      </div>
+      <div><div class="rotulo" style="font-size:12px">Total até agora</div><div class="grande">${brl(a.total)}</div></div>
+      <div class="barra-escura"><div style="width:${pct}%"></div></div>
+      <div class="duas">
+        <div class="mini"><span>Já pago</span><strong class="verde">${brl(a.pago)}</strong></div>
+        <div class="mini"><span>Desde o último pagamento</span><strong class="laranja">${brl(a.restante)}</strong></div>
+      </div>
+    </section>
+    <section class="card">
+      <div style="display:flex;gap:12px;align-items:flex-start">
+        <span class="icone-roxo" style="width:40px;height:40px">${svg(IC.cal, '#5B3FD1', 20)}</span>
+        <div style="flex:1;display:flex;flex-direction:column;gap:3px"><span class="dica" style="font-size:13px">Próximo pagamento</span><strong style="font-size:16px">${esc(prox.titulo)}</strong><span style="font-size:13px;color:#3A3936;line-height:1.4">${esc(prox.texto)}</span></div>
+      </div>
+      ${prox.valor > 0 ? `<button type="button" class="btn-principal" data-pagar="${prox.fatura}" data-valor="${prox.valor}" style="height:52px;font-size:15px">Registrar pagamento de ${brl(prox.valor)}</button>` : ''}
+    </section>
+    ${a.pagamentos.length ? `<section class="card" style="gap:4px"><span class="card-titulo" style="padding-bottom:4px">Pagamentos desta fatura</span>${pagamentosHtml(a)}</section>` : ''}
+    <section class="card" style="gap:0;padding-bottom:6px"><span class="card-titulo" style="padding-bottom:4px">Compras nesta fatura</span>${compras}</section>
+    ${futuras}
+    ${c.anteriores.filter((f) => f !== fechadaPendente).map(faturaHist).join('')}
+  `, 'cartao');
+
+  ligarItens();
+  $app.querySelectorAll('[data-pagar]').forEach((b) => { b.onclick = () => abrirPagamento(b.dataset.pagar, Number(b.dataset.valor)); });
+  $app.querySelectorAll('[data-pag]').forEach((b) => {
+    b.onclick = async () => {
+      if (!confirm('Apagar esse pagamento?')) return;
+      try { await api('/api/cartao/pagamentos/' + b.dataset.pag, { method: 'DELETE' }); toast('Pagamento apagado'); abrirCartao().catch(avisar); } catch (e) { avisar(e); }
+    };
+  });
+}
+
+function abrirPagamento(fatura, valor) {
+  const fundo = document.createElement('div');
+  fundo.className = 'folha-fundo';
+  fundo.innerHTML = `<form class="folha" id="form-pag">
+    <h2 class="titulo" style="font-size:22px">Pagamento da fatura de ${nomeMes(fatura)}</h2>
+    <div class="valor-box"><label for="pag-valor">Valor pago</label><div class="linha"><span>R$</span><input id="pag-valor" inputmode="decimal" value="${brlNum(valor)}"></div></div>
+    <div class="campo" style="gap:6px"><label for="pag-data" class="campo-titulo">Data do pagamento</label><input id="pag-data" type="date" value="${estado.hoje}" max="${estado.hoje}"></div>
+    <button type="submit" class="btn-principal">Registrar pagamento</button>
+    <button type="button" class="btn-secundario" id="pag-cancelar">Cancelar</button>
+  </form>`;
+  document.body.appendChild(fundo);
+  const fechar = () => fundo.remove();
+  fundo.onclick = (e) => { if (e.target === fundo) fechar(); };
+  document.getElementById('pag-cancelar').onclick = fechar;
+  document.getElementById('form-pag').onsubmit = async (e) => {
+    e.preventDefault();
+    const v = centavos(document.getElementById('pag-valor').value);
+    if (!(v > 0)) { toast('Digite o valor'); return; }
+    try {
+      await api('/api/cartao/pagamentos', { method: 'POST', body: { fatura, valor: v, data: document.getElementById('pag-data').value } });
+      fechar();
+      toast('Pagamento registrado');
+      abrirCartao().catch(avisar);
+    } catch (err) { avisar(err); }
+  };
+}
+
+// ---------- PWA: atualização automática ----------
+
+if ('serviceWorker' in navigator) {
+  const tinhaControle = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('/sw.js').then((reg) => {
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+  }).catch(() => {});
+  let recarregando = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!tinhaControle || recarregando) return;
+    recarregando = true;
+    location.reload();
+  });
+}
+
+iniciar();
