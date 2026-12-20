@@ -13,11 +13,22 @@ Roda como site e pode ser instalado no celular (PWA).
   No crédito dá para parcelar: cada parcela cai numa fatura e conta como gasto no seu mês.
 - **Início:** quanto sobrou no mês, entradas x gastos, gráfico por categoria, alerta quando
   uma categoria sobe em relação ao mês anterior e últimos lançamentos.
+- **Investir:** lance um gasto na categoria **Investimento** (Pix, débito ou crédito) e veja a soma do mês, do ano, o total e os últimos 6 meses.
+- **Saldo em conta:** informe uma vez quanto tem na conta; o app atualiza com entradas, gastos no débito/Pix e pagamentos de fatura.
 - **Cartão:** fatura aberta, o que já foi pago e o **gasto desde o último pagamento**
   (o valor da próxima parte). Registre cada pagamento (Parte 1 no início do mês,
   Parte 2 depois do fechamento) e veja o histórico e as parcelas futuras.
 - Compra até o dia do fechamento (14) entra na fatura do mês; depois disso, na do mês seguinte.
   Os dias ficam em `wrangler.toml` (`DIA_FECHAMENTO` e `DIA_VENCIMENTO`).
+
+## Atualizar depois de mudanças
+
+Quando aparecer um arquivo novo em `migrations/`, rode antes do deploy:
+
+```powershell
+npm run db:migrate:remote
+npm run deploy
+```
 
 ## Colocar no ar (PowerShell)
 

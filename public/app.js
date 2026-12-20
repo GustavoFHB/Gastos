@@ -3,9 +3,10 @@ const $app = document.getElementById('app');
 
 const CATS_GASTO = {
   'Alimentação': '#E8590C', 'Mercado': '#2F9E44', 'Transporte': '#1C7ED6', 'Lazer': '#7048E8',
-  'Assinaturas': '#F59F00', 'Saúde': '#E64980', 'Casa': '#0C8599', 'Compras': '#9C36B5', 'Outros': '#868E96',
+  'Assinaturas': '#F59F00', 'Saúde': '#E64980', 'Casa': '#0C8599', 'Compras': '#9C36B5', 'Investimento': '#1C5FD1', 'Outros': '#868E96',
 };
 const CATS_ENTRADA = { 'Salário': '#1A7F4B', 'Freela': '#0C8599', 'Outros': '#868E96' };
+const COR_INVEST = '#1C5FD1';
 const FORMAS_GASTO = [['credito', 'Crédito'], ['debito', 'Débito'], ['pix', 'Pix']];
 const FORMAS_ENTRADA = [['pix', 'Pix'], ['transferencia', 'Transferência'], ['dinheiro', 'Dinheiro']];
 const NOME_FORMA = { credito: 'Crédito', debito: 'Débito', pix: 'Pix', transferencia: 'Transferência', dinheiro: 'Dinheiro' };
@@ -62,12 +63,12 @@ const IC = {
   esq: '<path d="M15 18l-6-6 6-6"/>', dir: '<path d="M9 18l6-6-6-6"/>',
   sobe: '<path d="M12 19V5M5 12l7-7 7 7"/>', desce: '<path d="M12 5v14M5 12l7 7 7-7"/>',
   alta: '<path d="M3 17l6-6 4 4 8-8M15 7h6v6"/>', cal: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
-  check: '<path d="M5 12l5 5L20 7"/>', lixo: '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>',
+  check: '<path d="M5 12l5 5L20 7"/>', invest: '<path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/>', lapis: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>', lixo: '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>',
 };
 
 function nav(ativa) {
   const it = (r, rot, ic) => `<a href="#/${r}" ${ativa === r ? 'aria-current="page"' : ''}>${svg(IC[ic])}${rot}</a>`;
-  return `<nav class="nav"><div class="nav-interno">${it('inicio', 'Início', 'inicio')}${it('lancar', 'Lançar', 'mais')}${it('lancamentos', 'Lançamentos', 'lista')}${it('cartao', 'Cartão', 'cartao')}</div></nav>`;
+  return `<nav class="nav"><div class="nav-interno">${it('inicio', 'Início', 'inicio')}${it('lancar', 'Lançar', 'mais')}${it('lancamentos', 'Lançamentos', 'lista')}${it('cartao', 'Cartão', 'cartao')}${it('investimentos', 'Investir', 'invest')}</div></nav>`;
 }
 const tela = (html, ativa, extra = '') => { $app.innerHTML = `<main class="conteudo">${html}</main>${extra}${nav(ativa)}`; };
 const carregando = (ativa) => tela('<p class="carregando">Carregando…</p>', ativa);
@@ -95,9 +96,10 @@ async function rotear() {
   const [rota, qs] = (location.hash.replace('#/', '') || 'inicio').split('?');
   const params = new URLSearchParams(qs || '');
   try {
-    if (rota === 'lancar') await abrirLancar(params.get('id'));
+    if (rota === 'lancar') await abrirLancar(params.get('id'), params.get('cat'));
     else if (rota === 'lancamentos') await abrirLancamentos();
     else if (rota === 'cartao') await abrirCartao();
+    else if (rota === 'investimentos') await abrirInvestimentos();
     else await abrirInicio();
   } catch (e) { avisar(e); }
 }
@@ -182,11 +184,17 @@ async function abrirInicio() {
       </div>
     </div>
     <section class="saldo">
-      <div><div class="rotulo">${sobra >= 0 ? 'Sobrou no mês' : 'Faltou no mês'}</div><div class="grande ${sobra < 0 ? 'laranja' : ''}">${brl(Math.abs(sobra))}</div></div>
+      <div class="linha-entre" style="align-items:flex-start">
+        <div><div class="rotulo">Saldo em conta</div><div class="grande ${r.saldo_conta < 0 ? 'laranja' : ''}">${r.saldo_definido ? brl(r.saldo_conta) : '—'}</div></div>
+        <button type="button" id="ajustar" class="btn-ajustar">${svg(IC.lapis, 'currentColor', 15)}${r.saldo_definido ? 'Ajustar' : 'Informar'}</button>
+      </div>
+      ${r.saldo_definido ? '' : '<div class="rotulo" style="font-size:12px;margin-top:-6px">Toque em Informar e diga quanto tem na conta hoje.</div>'}
+      <div class="linha-sobra"><span>${sobra >= 0 ? 'Sobrou' : 'Faltou'} em ${nomeMes(r.mes)}</span><strong class="${sobra < 0 ? 'laranja' : 'verde'}">${brl(Math.abs(sobra))}</strong></div>
       <div class="duas">
         <div class="mini"><span>${svg(IC.sobe, '#5FD38D', 14)} Entradas</span><strong class="verde">${brl(r.entradas)}</strong></div>
         <div class="mini"><span>${svg(IC.desce, '#FFB59A', 14)} Gastos</span><strong class="laranja">${brl(r.gastos)}</strong></div>
       </div>
+      <a href="#/investimentos" class="linha-invest"><span>${svg(IC.invest, '#8DB4FF', 16)} Investido no mês <small style="color:#A8A6A0">(já nos gastos)</small></span><strong>${brl(r.investido)}</strong>${svg(IC.dir, '#8F8D87', 18)}</a>
     </section>
     ${cartaoCard}
     <section class="card"><span class="card-titulo">Onde foi o dinheiro</span>${rosca}${alerta}</section>
@@ -198,7 +206,35 @@ async function abrirInicio() {
 
   document.getElementById('ant').onclick = () => { estado.mes = somarMes(estado.mes, -1); abrirInicio().catch(avisar); };
   document.getElementById('prox').onclick = () => { estado.mes = somarMes(estado.mes, 1); abrirInicio().catch(avisar); };
+  document.getElementById('ajustar').onclick = () => abrirAjusteSaldo(r.saldo_definido ? r.saldo_conta : null);
   ligarItens();
+}
+
+function abrirAjusteSaldo(atual) {
+  const fundo = document.createElement('div');
+  fundo.className = 'folha-fundo';
+  fundo.innerHTML = `<form class="folha" id="form-saldo">
+    <h2 class="titulo" style="font-size:22px">Quanto tem na sua conta agora?</h2>
+    <p class="dica">Olhe o saldo no app do banco e digite aqui. Depois o app atualiza sozinho com as entradas, os gastos no débito/Pix, os investimentos e os pagamentos de fatura.</p>
+    <div class="valor-box"><label for="saldo-valor">Saldo em conta</label><div class="linha"><span>R$</span><input id="saldo-valor" inputmode="decimal" placeholder="0,00" value="${atual !== null ? brlNum(atual) : ''}"></div></div>
+    <button type="submit" class="btn-principal">Salvar saldo</button>
+    <button type="button" class="btn-secundario" id="saldo-cancelar">Cancelar</button>
+  </form>`;
+  document.body.appendChild(fundo);
+  const fechar = () => fundo.remove();
+  fundo.onclick = (e) => { if (e.target === fundo) fechar(); };
+  document.getElementById('saldo-cancelar').onclick = fechar;
+  document.getElementById('saldo-valor').focus();
+  document.getElementById('form-saldo').onsubmit = async (e) => {
+    e.preventDefault();
+    const txt = document.getElementById('saldo-valor').value.trim();
+    const v = centavos(txt);
+    if (!txt || !Number.isFinite(v)) { toast('Digite o saldo'); return; }
+    try {
+      await api('/api/saldo', { method: 'POST', body: { valor: v } });
+      fechar(); toast('Saldo atualizado'); abrirInicio().catch(avisar);
+    } catch (err) { avisar(err); }
+  };
 }
 
 // ---------- Lançar / editar ----------
@@ -209,13 +245,14 @@ function textoParcelas(n, v) {
   return v > 0 ? `${n}x de ${brl(v)} = ${brl(v * n)} no total` : `${n}x, uma por fatura`;
 }
 
-async function abrirLancar(id) {
+async function abrirLancar(id, cat) {
   if (id) {
     carregando('lancar');
     const l = await api('/api/lancamentos/' + id);
     estado.form = { ...l, valorTxt: brlNum(Math.round(l.valor / (l.parcelas || 1))), descricao: l.descricao || '' };
   } else {
-    estado.form = { id: null, tipo: 'gasto', valorTxt: '', categoria: 'Alimentação', forma: 'credito', parcelas: 1, data: estado.hoje, descricao: '' };
+    const investir = cat === 'Investimento';
+    estado.form = { id: null, tipo: 'gasto', valorTxt: '', categoria: investir ? 'Investimento' : 'Alimentação', forma: investir ? 'pix' : 'credito', parcelas: 1, data: estado.hoje, descricao: '' };
   }
   renderLancar();
 }
@@ -246,10 +283,10 @@ function renderLancar() {
       <span class="campo-titulo">Categoria</span>
       <div class="tipos">${Object.entries(cats).map(([c, cor]) => `<button type="button" class="chip-cat" data-cat="${esc(c)}" aria-pressed="${f.categoria === c}"><i style="background:${cor}"></i>${esc(c)}</button>`).join('')}</div>
     </div>
-    <div class="campo">
+    ${`<div class="campo">
       <span class="campo-titulo">${gasto ? 'Como pagou?' : 'Como recebeu?'}</span>
       <div class="formas">${formas.map(([k, n]) => `<button type="button" class="chip-forma" data-forma="${k}" aria-pressed="${f.forma === k}">${n}</button>`).join('')}</div>
-    </div>
+    </div>`}
     ${credito ? `<div class="parcelas">
       <div style="flex:1;display:flex;flex-direction:column;gap:2px"><strong style="font-size:14px">Parcelas</strong><span class="dica" id="info-parc">${esc(infoParc)}</span></div>
       <button type="button" id="menos" aria-label="Menos parcelas">−</button><span class="num">${f.parcelas}x</span><button type="button" id="mais" aria-label="Mais parcelas">+</button>
@@ -299,7 +336,7 @@ function renderLancar() {
       else await api('/api/lancamentos', { method: 'POST', body });
       toast(f.id ? 'Lançamento atualizado' : f.tipo === 'gasto' ? 'Gasto salvo' : 'Entrada salva');
       estado.mes = f.data.slice(0, 7);
-      location.hash = '#/inicio';
+      location.hash = f.categoria === 'Investimento' ? '#/investimentos' : '#/inicio';
     } catch (e) { btn.disabled = false; avisar(e); }
   };
   const apagar = document.getElementById('apagar');
@@ -323,7 +360,7 @@ async function abrirLancamentos() {
 
 function renderLancamentos(r) {
   const atual = r.mes === estado.hoje.slice(0, 7);
-  const filtros = { tudo: () => true, gastos: (i) => i.tipo === 'gasto', entradas: (i) => i.tipo === 'entrada', credito: (i) => i.forma === 'credito' };
+  const filtros = { tudo: () => true, gastos: (i) => i.tipo === 'gasto', entradas: (i) => i.tipo === 'entrada', investimentos: (i) => i.tipo === 'gasto' && i.categoria === 'Investimento', credito: (i) => i.forma === 'credito' };
   const itens = r.itens.filter(filtros[estado.filtro]);
   const porDia = {};
   // parcelas de compras de meses anteriores ficam num grupo próprio
@@ -350,7 +387,7 @@ function renderLancamentos(r) {
         <button type="button" class="btn-icone" id="prox" aria-label="Próximo mês" ${atual ? 'disabled' : ''}>${svg(IC.dir, 'currentColor', 20)}</button>
       </div>
     </div>
-    <div class="filtros">${[['tudo', 'Tudo'], ['gastos', 'Gastos'], ['entradas', 'Entradas'], ['credito', 'Só crédito']].map(([k, n]) => `<button type="button" data-filtro="${k}" aria-pressed="${estado.filtro === k}">${n}</button>`).join('')}</div>
+    <div class="filtros">${[['tudo', 'Tudo'], ['gastos', 'Gastos'], ['entradas', 'Entradas'], ['investimentos', 'Investimentos'], ['credito', 'Só crédito']].map(([k, n]) => `<button type="button" data-filtro="${k}" aria-pressed="${estado.filtro === k}">${n}</button>`).join('')}</div>
     ${estado.filtro !== 'tudo' && itens.length ? `<p class="dica">Total: <strong>${brl(totalFiltro)}</strong> em ${itens.length} ${itens.length === 1 ? 'lançamento' : 'lançamentos'}</p>` : ''}
     ${grupos || '<p class="vazio">Nada por aqui nesse mês.</p>'}
     <p class="dica">Compras parceladas aparecem uma parcela por mês.</p>
@@ -379,6 +416,40 @@ function compraHtml(c, apagado) {
     <span class="meio"><strong>${esc((c.descricao || c.categoria) + parc)}</strong><span>${esc(info)}</span></span>
     <span class="val">${brl(c.valor)}</span>
   </button>`;
+}
+
+// No que foi gasto numa fatura: total por categoria e as compras que cada pagamento cobriu.
+function detalheGastos(f) {
+  if (!f.compras.length) return '';
+  const porCat = {};
+  f.compras.forEach((x) => { porCat[x.categoria] = (porCat[x.categoria] || 0) + x.valor; });
+  const cats = Object.entries(porCat).sort((a, b) => b[1] - a[1]).map(([cat, v]) => `
+    <div class="cat-barra">
+      <div class="linha-entre"><span style="display:flex;align-items:center;gap:7px"><i class="ponto" style="background:${corCat(cat)}"></i>${esc(cat)}</span><strong>${brl(v)}</strong></div>
+      <div class="barra"><div style="width:${(v / f.total) * 100}%;background:${corCat(cat)}"></div></div>
+    </div>`).join('');
+
+  const pags = [...f.pagamentos].sort((a, b) => a.data.localeCompare(b.data) || a.id - b.id);
+  const grupos = pags.map(() => []);
+  const semPagamento = [];
+  f.compras.forEach((x) => {
+    const i = pags.findIndex((p) => x.data_ref <= p.data);
+    (i >= 0 ? grupos[i] : semPagamento).push(x);
+  });
+  const blocos = pags.map((p, i) => grupos[i].length ? `
+    <div class="cab-grupo" style="color:var(--suave)">Parte ${i + 1} · ${diaMes(p.data)} cobriu ${brl(grupos[i].reduce((s, x) => s + x.valor, 0))}</div>
+    ${grupos[i].map((x) => compraHtml(x, false)).join('')}` : '').join('');
+  const resto = semPagamento.length ? `
+    <div class="cab-grupo neg">${pags.length ? 'Depois do último pagamento' : 'Compras'} · ${brl(semPagamento.reduce((s, x) => s + x.valor, 0))}</div>
+    ${semPagamento.map((x) => compraHtml(x, false)).join('')}` : '';
+
+  return `<details class="detalhes">
+    <summary>No que foi gasto <span>${f.compras.length} ${f.compras.length === 1 ? 'compra' : 'compras'}</span></summary>
+    <div class="detalhes-corpo">
+      <div style="display:flex;flex-direction:column;gap:10px;padding:6px 0 4px">${cats}</div>
+      ${blocos}${resto}
+    </div>
+  </details>`;
 }
 
 function renderCartao(c) {
@@ -421,6 +492,7 @@ function renderCartao(c) {
       </div>
       ${pagamentosHtml(f)}
       <div class="linha-pag"><span style="font-weight:600">Total da fatura</span><strong>${brl(f.total)}</strong></div>
+      ${detalheGastos(f)}
       ${f.restante > 0 ? `<button type="button" class="btn-secundario" data-pagar="${f.fatura}" data-valor="${f.restante}" style="margin-top:6px">Registrar pagamento</button>` : ''}
     </section>`;
 
@@ -491,6 +563,52 @@ function abrirPagamento(fatura, valor) {
       abrirCartao().catch(avisar);
     } catch (err) { avisar(err); }
   };
+}
+
+// ---------- Investimentos ----------
+
+async function abrirInvestimentos() {
+  carregando('investimentos');
+  const r = await api('/api/investimentos?mes=' + estado.mes);
+  const atual = r.mes === r.hoje.slice(0, 7);
+  const pct = r.entradas > 0 ? Math.round((r.investido / r.entradas) * 100) : null;
+  const max = Math.max(1, ...r.meses.map((m) => m.valor));
+
+  const barras = r.meses.map((m) => `<div class="inv-col">
+      <span class="inv-val">${m.valor ? brl(m.valor).replace('R$', '').trim().replace(/,\d\d$/, '') : ''}</span>
+      <div class="inv-barra"><div style="height:${(m.valor / max) * 100}%;background:${m.mes === r.mes ? COR_INVEST : '#B9CCF3'}"></div></div>
+      <span class="inv-mes">${nomeMes(m.mes).slice(0, 3)}</span>
+    </div>`).join('');
+
+
+  tela(`
+    <div class="topo">
+      <h1 class="titulo">Investimentos</h1>
+      <div style="display:flex;align-items:center;gap:2px">
+        <button type="button" class="btn-icone" id="ant" aria-label="Mês anterior">${svg(IC.esq, 'currentColor', 20)}</button>
+        <span style="font-size:14px;font-weight:600;text-transform:capitalize;min-width:72px;text-align:center">${nomeMes(r.mes)}</span>
+        <button type="button" class="btn-icone" id="prox" aria-label="Próximo mês" ${atual ? 'disabled' : ''}>${svg(IC.dir, 'currentColor', 20)}</button>
+      </div>
+    </div>
+    <section class="saldo" style="background:#132B5E">
+      <div><div class="rotulo" style="color:#C7D6F5">Investido em ${nomeMes(r.mes)}</div><div class="grande">${brl(r.investido)}</div></div>
+      ${pct !== null ? `<div class="rotulo" style="color:#C7D6F5">${pct}% do que entrou no mês (${brl(r.entradas)})</div>` : ''}
+      <div class="duas">
+        <div class="mini" style="background:#1D3A78"><span style="color:#C7D6F5">Em ${r.mes.slice(0, 4)}</span><strong>${brl(r.total_ano)}</strong></div>
+        <div class="mini" style="background:#1D3A78"><span style="color:#C7D6F5">Total até hoje</span><strong>${brl(r.total_geral)}</strong></div>
+      </div>
+    </section>
+    <section class="card"><span class="card-titulo">Últimos 6 meses</span><div class="inv-grafico">${barras}</div></section>
+    <section class="card" style="gap:4px">
+      <div class="linha-entre" style="padding-bottom:4px"><span class="card-titulo">Aportes do mês</span><a href="#/lancar?cat=Investimento" style="font-size:13px;font-weight:600">+ Novo</a></div>
+      ${r.itens.length ? r.itens.map((i) => itemHtml(i)).join('') : '<p class="vazio">Nenhum gasto na categoria Investimento nesse mês.</p>'}
+    </section>
+    <p class="dica">Soma dos gastos lançados na categoria <strong>Investimento</strong> (no crédito, cada parcela conta no seu mês). O rendimento não entra aqui.</p>
+  `, 'investimentos');
+
+  document.getElementById('ant').onclick = () => { estado.mes = somarMes(estado.mes, -1); abrirInvestimentos().catch(avisar); };
+  document.getElementById('prox').onclick = () => { estado.mes = somarMes(estado.mes, 1); abrirInvestimentos().catch(avisar); };
+  ligarItens();
 }
 
 // ---------- PWA: atualização automática ----------

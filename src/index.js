@@ -5,6 +5,7 @@ const TZ = 'America/Sao_Paulo';
 const COOKIE = 'gastos_sessao';
 const SESSAO_DIAS = 180;
 const FORMAS = ['credito', 'debito', 'pix', 'transferencia', 'dinheiro'];
+const CAT_INVEST = 'Investimento';
 
 export default {
   async fetch(req, env) {
@@ -34,6 +35,8 @@ async function rotear(req, env, url) {
   if (p === '/api/lancamentos' && m === 'GET') return listar(env, url);
   if (p === '/api/lancamentos' && m === 'POST') return salvar(req, env, cfg, null);
   if (p === '/api/cartao' && m === 'GET') return cartao(env, cfg);
+  if (p === '/api/investimentos' && m === 'GET') return investimentos(env, url);
+  if (p === '/api/saldo' && m === 'POST') return ajustarSaldo(req, env);
   if (p === '/api/cartao/pagamentos' && m === 'POST') return pagar(req, env);
 
   let r;
@@ -159,6 +162,7 @@ async function resumo(env, url, cfg) {
     }
   }
 
+  const conta = await saldoConta(env, hoje);
   const aberta = faturaDaCompra(hoje, cfg.fechamento);
   const cart = await resumoFatura(env, aberta);
   const anterior = await resumoFatura(env, somarMes(aberta, -1));
@@ -167,6 +171,9 @@ async function resumo(env, url, cfg) {
     mes, hoje,
     entradas: soma(itens, 'entrada'),
     gastos: soma(itens, 'gasto'),
+    investido: itens.filter((i) => i.tipo === 'gasto' && i.categoria === CAT_INVEST).reduce((s, i) => s + i.valor, 0),
+    saldo_conta: conta.saldo,
+    saldo_definido: conta.definido,
     categorias: Object.entries(cats).map(([categoria, valor]) => ({ categoria, valor })).sort((a, b) => b.valor - a.valor),
     alerta,
     ultimos: itens.slice(0, 5),
@@ -177,6 +184,72 @@ async function resumo(env, url, cfg) {
       restante_anterior: anterior.total - anterior.pago,
       vencimento_anterior: dataFatura(somarMes(aberta, -1), cfg.vencimento, cfg),
     },
+  });
+}
+
+// ---------- Saldo em conta ----------
+// Dinheiro que entrou e saiu da conta de verdade: entradas, gastos fora do crédito,
+// investimentos e pagamentos de fatura (a compra no crédito só sai quando paga a fatura).
+
+async function movimentosConta(env, hoje) {
+  const r = await env.DB.prepare(
+    `SELECT
+      (SELECT COALESCE(SUM(valor),0) FROM lancamentos WHERE tipo = 'entrada' AND data <= ?1) -
+      (SELECT COALESCE(SUM(valor),0) FROM lancamentos WHERE tipo = 'gasto' AND forma != 'credito' AND data <= ?1) -
+      (SELECT COALESCE(SUM(valor),0) FROM pagamentos_fatura WHERE data <= ?1) AS v`
+  ).bind(hoje).first();
+  return r.v;
+}
+
+async function saldoConta(env, hoje) {
+  const ini = await env.DB.prepare("SELECT valor FROM config WHERE chave = 'saldo_inicial'").first();
+  return { definido: !!ini, saldo: (ini ? Number(ini.valor) : 0) + (await movimentosConta(env, hoje)) };
+}
+
+// Você informa quanto tem hoje; o app guarda a diferença como saldo inicial.
+async function ajustarSaldo(req, env) {
+  const b = await req.json().catch(() => ({}));
+  const valor = Math.round(Number(b.valor));
+  if (!Number.isFinite(valor) || Math.abs(valor) > 10000000000) throw new HttpError(400, 'Valor inválido');
+  const inicial = valor - (await movimentosConta(env, hojeSP()));
+  await env.DB.prepare("INSERT OR REPLACE INTO config (chave, valor) VALUES ('saldo_inicial', ?)").bind(String(inicial)).run();
+  return json({ ok: true });
+}
+
+// ---------- Investimentos ----------
+
+async function investimentos(env, url) {
+  const hoje = hojeSP();
+  const mesAtual = hoje.slice(0, 7);
+  const mes = mesValido(url.searchParams.get('mes')) || mesAtual;
+  const itens = (await itensDoMes(env, mes)).filter((i) => i.tipo === 'gasto' && i.categoria === CAT_INVEST);
+  const ent = await env.DB.prepare(
+    `SELECT COALESCE(SUM(valor),0) AS v FROM lancamentos WHERE tipo = 'entrada' AND substr(data, 1, 7) = ?`
+  ).bind(mes).first();
+  // soma por mês: gastos fora do crédito pela data; no crédito, cada parcela no seu mês
+  const { results: porMes } = await env.DB.prepare(
+    `SELECT mes, SUM(v) AS valor FROM (
+       SELECT substr(data, 1, 7) AS mes, valor AS v FROM lancamentos WHERE tipo = 'gasto' AND categoria = ?1 AND forma != 'credito'
+       UNION ALL
+       SELECT p.mes, p.valor FROM parcelas p JOIN lancamentos l ON l.id = p.lancamento_id WHERE l.categoria = ?1
+     ) GROUP BY mes`
+  ).bind(CAT_INVEST).all();
+
+  const inicio = somarMes(mes, -5);
+  const meses = [];
+  for (let i = 0; i < 6; i++) {
+    const mm = somarMes(inicio, i);
+    meses.push({ mes: mm, valor: (porMes.find((x) => x.mes === mm) || {}).valor || 0 });
+  }
+  const doAno = porMes.filter((x) => x.mes.slice(0, 4) === mes.slice(0, 4) && x.mes <= mesAtual).reduce((s, x) => s + x.valor, 0);
+  return json({
+    mes, hoje,
+    investido: itens.reduce((s, i) => s + i.valor, 0),
+    entradas: ent.v,
+    total_ano: doAno,
+    total_geral: porMes.filter((x) => x.mes <= mesAtual).reduce((s, x) => s + x.valor, 0),
+    meses,
+    itens,
   });
 }
 

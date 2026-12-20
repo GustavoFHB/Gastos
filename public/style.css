@@ -169,7 +169,7 @@ textarea:focus, input:focus { outline: none; border-color: var(--texto); }
 }
 
 /* ---------- App de gastos ---------- */
-.nav-interno { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.nav-interno { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .saldo { background: var(--texto); color: #fff; border-radius: var(--raio); padding: 18px; display: flex; flex-direction: column; gap: 14px; }
 .saldo .rotulo { font-size: 13px; color: #C9C7C1; }
 .saldo .grande { font-family: 'Space Grotesk', sans-serif; font-size: 36px; font-weight: 700; line-height: 1.05; }
@@ -242,3 +242,32 @@ html, body { overflow-x: hidden; }
 input[type="date"] { -webkit-appearance: none; appearance: none; display: block; min-width: 0; max-width: 100%; text-align: left; }
 input[type="date"]::-webkit-date-and-time-value { text-align: left; }
 .duas-col > * { min-width: 0; }
+
+/* Investimentos e saldo */
+.inv { color: #1C5FD1; }
+.segmento.tres { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.segmento.tres button { font-size: 14px; padding: 0 4px; }
+.segmento button.investimento[aria-pressed="true"] { color: #1C5FD1; }
+.btn-ajustar { display: inline-flex; align-items: center; gap: 5px; height: 34px; padding: 0 12px; border: none; border-radius: 999px; background: #2E2E33; color: #E8E6E0; font-size: 12px; font-weight: 600; }
+.linha-sobra { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding-top: 12px; border-top: 1px solid #333338; font-size: 13px; color: #C9C7C1; }
+.linha-sobra strong { font-family: 'Space Grotesk', sans-serif; font-size: 22px; }
+.linha-invest { display: flex; align-items: center; gap: 8px; padding-top: 12px; border-top: 1px solid #333338; color: #E8E6E0; text-decoration: none; font-size: 13px; }
+.linha-invest span { flex: 1; display: flex; align-items: center; gap: 6px; color: #C9C7C1; }
+.linha-invest strong { color: #8DB4FF; font-size: 15px; }
+.inv-grafico { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; height: 150px; }
+.inv-col { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; }
+.inv-val { font-size: 10px; color: var(--suave); height: 13px; white-space: nowrap; }
+.inv-barra { flex: 1; width: 100%; max-width: 34px; display: flex; align-items: flex-end; }
+.inv-barra div { width: 100%; border-radius: 6px 6px 0 0; min-height: 2px; }
+.inv-mes { font-size: 11px; font-weight: 600; color: #6B6A66; text-transform: capitalize; }
+.nav a { font-size: 10.5px; }
+
+/* Detalhe de gastos das faturas */
+.detalhes { border-top: 1px solid #EEECE6; margin-top: 4px; }
+.detalhes summary { list-style: none; cursor: pointer; display: flex; justify-content: space-between; align-items: center; padding: 12px 0 6px; font-size: 14px; font-weight: 600; color: var(--link); }
+.detalhes summary::-webkit-details-marker { display: none; }
+.detalhes summary span { font-size: 12px; font-weight: 500; color: var(--suave); }
+.detalhes summary::after { content: '▾'; color: var(--suave); margin-left: 8px; }
+.detalhes[open] summary::after { content: '▴'; }
+.detalhes-corpo .item { padding: 7px 0; }
+.cat-barra { display: flex; flex-direction: column; gap: 5px; font-size: 13px; }
