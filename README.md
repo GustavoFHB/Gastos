@@ -14,6 +14,7 @@ Roda como site e pode ser instalado no celular (PWA).
 - **Início:** quanto sobrou no mês, entradas x gastos, gráfico por categoria, alerta quando
   uma categoria sobe em relação ao mês anterior e últimos lançamentos.
 - **Investir:** lance um gasto na categoria **Investimento** (Pix, débito ou crédito) e veja a soma do mês, do ano, o total e os últimos 6 meses.
+- **Recorrentes x não recorrentes:** iFood, Mensalidades, Gasolina e Assinaturas aparecem mês a mês (6 meses, com média); o resto fica em não recorrentes. A lista fica em `RECORRENTES`, no `public/app.js`.
 - **Saldo em conta:** informe uma vez quanto tem na conta; o app atualiza com entradas, gastos no débito/Pix e pagamentos de fatura.
 - **Cartão:** fatura aberta, o que já foi pago e o **gasto desde o último pagamento**
   (o valor da próxima parte). Registre cada pagamento (Parte 1 no início do mês,

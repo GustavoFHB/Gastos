@@ -37,6 +37,7 @@ async function rotear(req, env, url) {
   if (p === '/api/cartao' && m === 'GET') return cartao(env, cfg);
   if (p === '/api/investimentos' && m === 'GET') return investimentos(env, url);
   if (p === '/api/saldo' && m === 'POST') return ajustarSaldo(req, env);
+  if (p === '/api/por-categoria' && m === 'GET') return porCategoria(env, url);
   if (p === '/api/cartao/pagamentos' && m === 'POST') return pagar(req, env);
 
   let r;
@@ -185,6 +186,25 @@ async function resumo(env, url, cfg) {
       vencimento_anterior: dataFatura(somarMes(aberta, -1), cfg.vencimento, cfg),
     },
   });
+}
+
+// ---------- Gastos por categoria, mês a mês (tela de recorrentes) ----------
+
+async function porCategoria(env, url) {
+  const hoje = hojeSP();
+  const mes = mesValido(url.searchParams.get('mes')) || hoje.slice(0, 7);
+  const inicio = somarMes(mes, -5);
+  const { results } = await env.DB.prepare(
+    `SELECT mes, categoria, SUM(v) AS valor FROM (
+       SELECT substr(data, 1, 7) AS mes, categoria, valor AS v FROM lancamentos WHERE tipo = 'gasto' AND forma != 'credito'
+       UNION ALL
+       SELECT p.mes, l.categoria, p.valor FROM parcelas p JOIN lancamentos l ON l.id = p.lancamento_id
+     ) WHERE mes BETWEEN ? AND ? GROUP BY mes, categoria`
+  ).bind(inicio, mes).all();
+  const meses = [];
+  for (let i = 0; i < 6; i++) meses.push(somarMes(inicio, i));
+  const itens = (await itensDoMes(env, mes)).filter((i) => i.tipo === 'gasto');
+  return json({ mes, hoje, meses, valores: results, itens });
 }
 
 // ---------- Saldo em conta ----------

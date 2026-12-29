@@ -2,9 +2,13 @@
 const $app = document.getElementById('app');
 
 const CATS_GASTO = {
-  'Alimentação': '#E8590C', 'Mercado': '#2F9E44', 'Transporte': '#1C7ED6', 'Lazer': '#7048E8',
-  'Assinaturas': '#F59F00', 'Saúde': '#E64980', 'Casa': '#0C8599', 'Compras': '#9C36B5', 'Investimento': '#1C5FD1', 'Outros': '#868E96',
+  'Alimentação': '#E8590C', 'iFood': '#C92A2A', 'Mercado': '#2F9E44', 'Transporte': '#1C7ED6', 'Gasolina': '#8D6E63',
+  'Mensalidades': '#4C6EF5', 'Lazer': '#7048E8', 'Assinaturas': '#F59F00', 'Saúde': '#E64980', 'Casa': '#0C8599',
+  'Compras': '#9C36B5', 'Investimento': '#1C5FD1', 'Outros': '#868E96',
 };
+// Categorias que se repetem todo mês (tela de recorrentes). Investimento tem aba própria.
+const RECORRENTES = ['iFood', 'Mensalidades', 'Gasolina', 'Assinaturas'];
+const ehRecorrente = (cat) => RECORRENTES.includes(cat);
 const CATS_ENTRADA = { 'Salário': '#1A7F4B', 'Freela': '#0C8599', 'Outros': '#868E96' };
 const COR_INVEST = '#1C5FD1';
 const FORMAS_GASTO = [['credito', 'Crédito'], ['debito', 'Débito'], ['pix', 'Pix']];
@@ -13,7 +17,7 @@ const NOME_FORMA = { credito: 'Crédito', debito: 'Débito', pix: 'Pix', transfe
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 const SEM = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
 
-const estado = { logado: false, hoje: null, mes: null, filtro: 'tudo', form: null };
+const estado = { logado: false, hoje: null, mes: null, filtro: 'tudo', form: null, abaRec: 'rec' };
 
 // ---------- Utilidades ----------
 
@@ -63,7 +67,7 @@ const IC = {
   esq: '<path d="M15 18l-6-6 6-6"/>', dir: '<path d="M9 18l6-6-6-6"/>',
   sobe: '<path d="M12 19V5M5 12l7-7 7 7"/>', desce: '<path d="M12 5v14M5 12l7 7 7-7"/>',
   alta: '<path d="M3 17l6-6 4 4 8-8M15 7h6v6"/>', cal: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
-  check: '<path d="M5 12l5 5L20 7"/>', invest: '<path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/>', lapis: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>', lixo: '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>',
+  check: '<path d="M5 12l5 5L20 7"/>', repete: '<path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/>', invest: '<path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/>', lapis: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>', lixo: '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>',
 };
 
 function nav(ativa) {
@@ -100,6 +104,7 @@ async function rotear() {
     else if (rota === 'lancamentos') await abrirLancamentos();
     else if (rota === 'cartao') await abrirCartao();
     else if (rota === 'investimentos') await abrirInvestimentos();
+    else if (rota === 'recorrentes') await abrirRecorrentes();
     else await abrirInicio();
   } catch (e) { avisar(e); }
 }
@@ -185,7 +190,7 @@ async function abrirInicio() {
     </div>
     <section class="saldo">
       <div class="linha-entre" style="align-items:flex-start">
-        <div><div class="rotulo">Saldo em conta</div><div class="grande ${r.saldo_conta < 0 ? 'laranja' : ''}">${r.saldo_definido ? brl(r.saldo_conta) : '—'}</div></div>
+        <div><div class="rotulo">Saldo em conta</div><div class="grande ${r.saldo_definido && r.saldo_conta < 0 ? 'laranja' : ''}">${r.saldo_definido ? brl(r.saldo_conta) : '—'}</div></div>
         <button type="button" id="ajustar" class="btn-ajustar">${svg(IC.lapis, 'currentColor', 15)}${r.saldo_definido ? 'Ajustar' : 'Informar'}</button>
       </div>
       ${r.saldo_definido ? '' : '<div class="rotulo" style="font-size:12px;margin-top:-6px">Toque em Informar e diga quanto tem na conta hoje.</div>'}
@@ -194,10 +199,11 @@ async function abrirInicio() {
         <div class="mini"><span>${svg(IC.sobe, '#5FD38D', 14)} Entradas</span><strong class="verde">${brl(r.entradas)}</strong></div>
         <div class="mini"><span>${svg(IC.desce, '#FFB59A', 14)} Gastos</span><strong class="laranja">${brl(r.gastos)}</strong></div>
       </div>
-      <a href="#/investimentos" class="linha-invest"><span>${svg(IC.invest, '#8DB4FF', 16)} Investido no mês <small style="color:#A8A6A0">(já nos gastos)</small></span><strong>${brl(r.investido)}</strong>${svg(IC.dir, '#8F8D87', 18)}</a>
+      <a href="#/investimentos" class="linha-invest"><span>${svg(IC.invest, '#8DB4FF', 16)} Investido no mês</span><strong>${brl(r.investido)}</strong>${svg(IC.dir, '#8F8D87', 18)}</a>
     </section>
     ${cartaoCard}
     <section class="card"><span class="card-titulo">Onde foi o dinheiro</span>${rosca}${alerta}</section>
+    ${cardRecorrentes(r)}
     <section class="card" style="gap:4px">
       <div class="linha-entre" style="padding-bottom:4px"><span class="card-titulo">Últimos lançamentos</span><a href="#/lancamentos" style="font-size:13px;font-weight:600">Ver todos</a></div>
       ${r.ultimos.length ? r.ultimos.map((i) => itemHtml(i)).join('') : '<p class="vazio">Nada lançado nesse mês.</p>'}
@@ -235,6 +241,22 @@ function abrirAjusteSaldo(atual) {
       fechar(); toast('Saldo atualizado'); abrirInicio().catch(avisar);
     } catch (err) { avisar(err); }
   };
+}
+
+function cardRecorrentes(r) {
+  const cats = r.categorias.filter((c) => c.categoria !== 'Investimento');
+  const rec = cats.filter((c) => ehRecorrente(c.categoria)).reduce((s, c) => s + c.valor, 0);
+  const nao = cats.filter((c) => !ehRecorrente(c.categoria)).reduce((s, c) => s + c.valor, 0);
+  if (!rec && !nao) return '';
+  const pct = (rec / (rec + nao)) * 100;
+  return `<a href="#/recorrentes" class="card" style="text-decoration:none;color:inherit">
+    <div class="linha-entre"><span class="card-titulo">Recorrentes x não recorrentes</span>${svg(IC.dir, '#8F8D87', 18)}</div>
+    <div class="barra-dupla"><div style="width:${pct}%"></div></div>
+    <div class="duas-col">
+      <div><div class="dica"><i class="ponto" style="background:#4C6EF5;display:inline-block;margin-right:5px"></i>Recorrentes</div><strong>${brl(rec)}</strong></div>
+      <div><div class="dica"><i class="ponto" style="background:#C9C7C1;display:inline-block;margin-right:5px"></i>Não recorrentes</div><strong>${brl(nao)}</strong></div>
+    </div>
+  </a>`;
 }
 
 // ---------- Lançar / editar ----------
@@ -387,6 +409,7 @@ function renderLancamentos(r) {
         <button type="button" class="btn-icone" id="prox" aria-label="Próximo mês" ${atual ? 'disabled' : ''}>${svg(IC.dir, 'currentColor', 20)}</button>
       </div>
     </div>
+    <a href="#/recorrentes" class="link-rec">${svg(IC.repete, 'currentColor', 16)} Ver recorrentes e não recorrentes</a>
     <div class="filtros">${[['tudo', 'Tudo'], ['gastos', 'Gastos'], ['entradas', 'Entradas'], ['investimentos', 'Investimentos'], ['credito', 'Só crédito']].map(([k, n]) => `<button type="button" data-filtro="${k}" aria-pressed="${estado.filtro === k}">${n}</button>`).join('')}</div>
     ${estado.filtro !== 'tudo' && itens.length ? `<p class="dica">Total: <strong>${brl(totalFiltro)}</strong> em ${itens.length} ${itens.length === 1 ? 'lançamento' : 'lançamentos'}</p>` : ''}
     ${grupos || '<p class="vazio">Nada por aqui nesse mês.</p>'}
@@ -563,6 +586,85 @@ function abrirPagamento(fatura, valor) {
       abrirCartao().catch(avisar);
     } catch (err) { avisar(err); }
   };
+}
+
+// ---------- Recorrentes e não recorrentes ----------
+
+async function abrirRecorrentes() {
+  carregando('lancamentos');
+  const r = await api('/api/por-categoria?mes=' + estado.mes);
+  renderRecorrentes(r);
+}
+
+function renderRecorrentes(r) {
+  const atual = r.mes === r.hoje.slice(0, 7);
+  const valor = (cat, mes) => (r.valores.find((v) => v.categoria === cat && v.mes === mes) || {}).valor || 0;
+  const itens = r.itens.filter((i) => i.categoria !== 'Investimento');
+  const recItens = itens.filter((i) => ehRecorrente(i.categoria));
+  const naoItens = itens.filter((i) => !ehRecorrente(i.categoria));
+  const totalRec = recItens.reduce((s, i) => s + i.valor, 0);
+  const totalNao = naoItens.reduce((s, i) => s + i.valor, 0);
+  const aba = estado.abaRec;
+
+  let corpo = '';
+  if (aba === 'rec') {
+    const cards = RECORRENTES.map((cat) => {
+      const serie = r.meses.map((m) => valor(cat, m));
+      if (!serie.some((v) => v > 0)) return '';
+      const cor = corCat(cat);
+      const doMes = serie[5];
+      const anteriores = serie.slice(0, 5).filter((v) => v > 0);
+      const media = anteriores.length ? Math.round(anteriores.reduce((s, v) => s + v, 0) / anteriores.length) : 0;
+      const max = Math.max(1, ...serie);
+      const dif = media ? Math.round(((doMes - media) / media) * 100) : null;
+      const lista = recItens.filter((i) => i.categoria === cat);
+      return `<section class="card" style="gap:10px">
+        <div class="linha-entre">
+          <span style="display:flex;align-items:center;gap:8px;font-weight:700"><i class="ponto" style="background:${cor}"></i>${esc(cat)}</span>
+          <span class="valor-medio" style="font-size:20px">${brl(doMes)}</span>
+        </div>
+        <div class="rec-barras">${r.meses.map((m, i) => `<div class="rec-col">
+          <div class="rec-barra"><div style="height:${(serie[i] / max) * 100}%;background:${i === 5 ? cor : cor + '55'}"></div></div>
+          <span>${nomeMes(m).slice(0, 3)}</span></div>`).join('')}</div>
+        <div class="dica">${media ? `Média dos meses anteriores: <strong>${brl(media)}</strong>${dif !== null && doMes ? ` · ${dif >= 0 ? '+' : ''}${dif}% neste mês` : ''}` : 'Primeiro mês com esse gasto.'}</div>
+        ${lista.length ? `<div>${lista.map((i) => itemHtml(i)).join('')}</div>` : `<p class="vazio">Nada em ${nomeMes(r.mes)} ainda.</p>`}
+      </section>`;
+    }).join('');
+    corpo = cards || '<p class="vazio">Nenhum gasto recorrente nos últimos 6 meses.</p>';
+  } else {
+    const porCat = {};
+    naoItens.forEach((i) => { (porCat[i.categoria] = porCat[i.categoria] || []).push(i); });
+    corpo = Object.entries(porCat)
+      .map(([cat, lista]) => ({ cat, lista, total: lista.reduce((s, i) => s + i.valor, 0) }))
+      .sort((a, b) => b.total - a.total)
+      .map((g) => `<div style="display:flex;flex-direction:column;gap:6px">
+        <div class="dia-titulo"><span style="display:flex;align-items:center;gap:6px"><i class="ponto" style="background:${corCat(g.cat)}"></i>${esc(g.cat)}</span><span>${brl(g.total)}</span></div>
+        <div class="lista-card">${g.lista.map((i) => itemHtml(i)).join('')}</div>
+      </div>`).join('') || `<p class="vazio">Nenhum gasto não recorrente em ${nomeMes(r.mes)}.</p>`;
+  }
+
+  tela(`
+    <div class="topo">
+      <a href="#/lancamentos" class="btn-icone" aria-label="Voltar" style="color:inherit;margin-left:-10px">${svg(IC.esq)}</a>
+      <h1 class="titulo" style="font-size:24px;flex:1">Recorrentes</h1>
+      <div style="display:flex;align-items:center;gap:2px">
+        <button type="button" class="btn-icone" id="ant" aria-label="Mês anterior">${svg(IC.esq, 'currentColor', 20)}</button>
+        <span style="font-size:14px;font-weight:600;text-transform:capitalize;min-width:64px;text-align:center">${nomeMes(r.mes)}</span>
+        <button type="button" class="btn-icone" id="prox" aria-label="Próximo mês" ${atual ? 'disabled' : ''}>${svg(IC.dir, 'currentColor', 20)}</button>
+      </div>
+    </div>
+    <div class="segmento seg-rec">
+      <button type="button" data-aba="rec" aria-pressed="${aba === 'rec'}">Recorrentes<small>${brl(totalRec)}</small></button>
+      <button type="button" data-aba="nao" aria-pressed="${aba === 'nao'}">Não recorrentes<small>${brl(totalNao)}</small></button>
+    </div>
+    ${corpo}
+    <p class="dica">${aba === 'rec' ? `Recorrentes são as categorias que se repetem todo mês: ${RECORRENTES.join(', ')}.` : 'Tudo que não é recorrente. Investimentos ficam na aba Investir.'}</p>
+  `, 'lancamentos');
+
+  $app.querySelectorAll('[data-aba]').forEach((b) => { b.onclick = () => { estado.abaRec = b.dataset.aba; renderRecorrentes(r); }; });
+  document.getElementById('ant').onclick = () => { estado.mes = somarMes(estado.mes, -1); abrirRecorrentes().catch(avisar); };
+  document.getElementById('prox').onclick = () => { estado.mes = somarMes(estado.mes, 1); abrirRecorrentes().catch(avisar); };
+  ligarItens();
 }
 
 // ---------- Investimentos ----------

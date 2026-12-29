@@ -271,3 +271,16 @@ input[type="date"]::-webkit-date-and-time-value { text-align: left; }
 .detalhes[open] summary::after { content: '▴'; }
 .detalhes-corpo .item { padding: 7px 0; }
 .cat-barra { display: flex; flex-direction: column; gap: 5px; font-size: 13px; }
+
+/* Recorrentes */
+.barra-dupla { height: 10px; border-radius: 5px; background: #E3E1DA; overflow: hidden; }
+.barra-dupla > div { height: 100%; background: #4C6EF5; }
+.link-rec { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; text-decoration: none; padding: 4px 0; }
+.seg-rec button { height: 56px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; line-height: 1.15; }
+.seg-rec button small { font-size: 12px; font-weight: 500; color: var(--suave); }
+.seg-rec button[aria-pressed="true"] { color: var(--texto); }
+.rec-barras { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; height: 78px; }
+.rec-col { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; }
+.rec-col span { font-size: 10px; font-weight: 600; color: #6B6A66; text-transform: capitalize; }
+.rec-barra { flex: 1; width: 100%; max-width: 30px; display: flex; align-items: flex-end; }
+.rec-barra div { width: 100%; border-radius: 5px 5px 0 0; min-height: 2px; }
